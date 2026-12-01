@@ -2,6 +2,7 @@ export interface SessionUser {
   id: string;
   username: string;
   role: 'admin' | 'user';
+  uploadsEnabled: boolean;
 }
 
 export interface AccessUser extends SessionUser {
@@ -66,14 +67,14 @@ export function listUsers() {
   return request<{ users: AccessUser[] }>('/api/admin/users');
 }
 
-export function createUser(username: string, password: string) {
+export function createUser(username: string, password: string, uploadsEnabled = false) {
   return request<{ user: AccessUser }>('/api/admin/users', {
     method: 'POST',
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, uploadsEnabled }),
   });
 }
 
-export function updateUser(id: string, changes: { accessEnabled?: boolean; password?: string }) {
+export function updateUser(id: string, changes: { accessEnabled?: boolean; uploadsEnabled?: boolean; password?: string }) {
   return request<{ user: AccessUser }>(`/api/admin/users/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(changes),

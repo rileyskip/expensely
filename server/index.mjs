@@ -4,6 +4,7 @@ import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import { migrate, query, withTransaction } from './db.mjs';
 import { hashPassword, hashToken, newToken, verifyPassword } from './passwords.mjs';
+import { expenseKey, mergeCheckingCsv, parseCheckingCsv } from './checkingCsv.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isProd = process.env.NODE_ENV === 'production';
@@ -49,7 +50,12 @@ function clearSessionCookie() {
 }
 
 function publicUser(row) {
-  return { id: row.id, username: row.username, role: row.role };
+  return {
+    id: row.id,
+    username: row.username,
+    role: row.role,
+    uploadsEnabled: row.uploads_enabled === true,
+  };
 }
 
 function sendError(res, status, error) {
@@ -79,7 +85,7 @@ async function currentUser(req) {
   const token = readCookie(req, COOKIE);
   if (!token) return null;
   const result = await query(
-    `SELECT u.id, u.username, u.role, u.access_enabled
+    `SELECT u.id, u.username, u.role, u.access_enabled, u.uploads_enabled
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1 AND s.expires_at > now()`,
@@ -152,9 +158,9 @@ app.post('/api/auth/setup', async (req, res, next) => {
       }
       const passwordHash = await hashPassword(password);
       const inserted = await client.query(
-        `INSERT INTO users (username, password_hash, role, access_enabled)
-         VALUES ($1, $2, 'admin', true)
-         RETURNING id, username, role`,
+        `INSERT INTO users (username, password_hash, role, access_enabled, uploads_enabled)
+         VALUES ($1, $2, 'admin', true, true)
+         RETURNING id, username, role, uploads_enabled`,
         [username, passwordHash]
       );
       return inserted.rows[0];
@@ -175,7 +181,7 @@ app.post('/api/auth/login', async (req, res, next) => {
   const password = String(req.body?.password || '');
   try {
     const result = await query(
-      `SELECT id, username, role, password_hash, access_enabled
+      `SELECT id, username, role, password_hash, access_enabled, uploads_enabled
        FROM users WHERE username = $1`,
       [username]
     );
@@ -276,6 +282,23 @@ app.put('/api/ledger', async (req, res, next) => {
       sendError(res, 400, 'Expenses could not be saved.');
       return;
     }
+    if (!user.uploads_enabled) {
+      const existing = await query(
+        'SELECT expenses, transfers FROM user_ledgers WHERE user_id = $1',
+        [user.id]
+      );
+      const stored = existing.rows[0];
+      const previousExpenses = Array.isArray(stored?.expenses) ? stored.expenses : [];
+      const previousTransfers = Array.isArray(stored?.transfers) ? stored.transfers : [];
+      const expenseKeys = new Set(previousExpenses.filter(item => item?.source === 'statement').map(expenseKey));
+      const transferKeys = new Set(previousTransfers.map(item => item?.key).filter(Boolean));
+      const addedStatement = expenses.some(item => item?.source === 'statement' && !expenseKeys.has(expenseKey(item)));
+      const addedTransfer = transfers.some(item => item?.key && !transferKeys.has(item.key));
+      if (addedStatement || addedTransfer) {
+        sendError(res, 403, 'CSV upload is not enabled for this account.');
+        return;
+      }
+    }
     await query(
       `INSERT INTO user_ledgers (
          user_id, expenses, paycheck_settings, balance_snapshots, transfers, description_choices, removed_choices, updated_at
@@ -305,12 +328,83 @@ app.put('/api/ledger', async (req, res, next) => {
   }
 });
 
+app.post('/api/ledger/csv', async (req, res, next) => {
+  try {
+    const user = await currentUser(req);
+    if (!user) {
+      sendError(res, 401, 'Sign in required.');
+      return;
+    }
+    if (!user.uploads_enabled) {
+      sendError(res, 403, 'CSV upload is not enabled for this account.');
+      return;
+    }
+    const csv = req.body?.csv;
+    const fileName = String(req.body?.fileName || 'statement.csv').slice(0, 180);
+    if (typeof csv !== 'string' || csv.length === 0 || csv.length > 1_000_000) {
+      sendError(res, 400, 'That CSV could not be read.');
+      return;
+    }
+    const parsed = parseCheckingCsv(csv);
+    if (parsed.transactions.length === 0) {
+      sendError(res, 400, parsed.warnings[0] || 'No transactions were found in that CSV.');
+      return;
+    }
+    const existing = await query(
+      `SELECT expenses, paycheck_settings, balance_snapshots, transfers, description_choices, removed_choices
+       FROM user_ledgers WHERE user_id = $1`,
+      [user.id]
+    );
+    const row = existing.rows[0];
+    const merged = mergeCheckingCsv(row?.expenses, row?.transfers, fileName, parsed.transactions);
+    const paycheckSettings = row?.paycheck_settings ?? null;
+    const balanceSnapshots = Array.isArray(row?.balance_snapshots) ? row.balance_snapshots : [];
+    const descriptionChoices = Array.isArray(row?.description_choices) ? row.description_choices : [];
+    const removedChoices = Array.isArray(row?.removed_choices) ? row.removed_choices : [];
+    await query(
+      `INSERT INTO user_ledgers (
+         user_id, expenses, paycheck_settings, balance_snapshots, transfers, description_choices, removed_choices, updated_at
+       )
+       VALUES ($1, $2::jsonb, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, now())
+       ON CONFLICT (user_id) DO UPDATE SET
+         expenses = EXCLUDED.expenses,
+         transfers = EXCLUDED.transfers,
+         updated_at = now()`,
+      [
+        user.id,
+        JSON.stringify(merged.expenses),
+        paycheckSettings === null ? null : JSON.stringify(paycheckSettings),
+        JSON.stringify(balanceSnapshots),
+        JSON.stringify(merged.transfers),
+        JSON.stringify(descriptionChoices),
+        JSON.stringify(removedChoices),
+      ]
+    );
+    res.json({
+      added: merged.added,
+      skipped: merged.skipped,
+      income: merged.income,
+      transfers: merged.transferCount,
+      ledger: {
+        expenses: merged.expenses,
+        paycheckSettings,
+        balanceSnapshots,
+        transfers: merged.transfers,
+        descriptionChoices,
+        removedChoices,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get('/api/admin/users', async (req, res, next) => {
   try {
     const admin = await requireAdmin(req, res);
     if (!admin) return;
     const result = await query(
-      `SELECT id, username, role, access_enabled, created_at
+      `SELECT id, username, role, access_enabled, uploads_enabled, created_at
        FROM users
        ORDER BY created_at ASC`
     );
@@ -320,6 +414,7 @@ app.get('/api/admin/users', async (req, res, next) => {
         username: row.username,
         role: row.role,
         accessEnabled: row.access_enabled,
+        uploadsEnabled: row.uploads_enabled === true,
         createdAt: row.created_at,
       })),
     });
@@ -339,12 +434,13 @@ app.post('/api/admin/users', async (req, res, next) => {
   try {
     const admin = await requireAdmin(req, res);
     if (!admin) return;
+    const uploadsEnabled = req.body?.uploadsEnabled === true;
     const passwordHash = await hashPassword(password);
     const inserted = await query(
-      `INSERT INTO users (username, password_hash, role, access_enabled)
-       VALUES ($1, $2, 'user', true)
-       RETURNING id, username, role, access_enabled, created_at`,
-      [username, passwordHash]
+      `INSERT INTO users (username, password_hash, role, access_enabled, uploads_enabled)
+       VALUES ($1, $2, 'user', true, $3)
+       RETURNING id, username, role, access_enabled, uploads_enabled, created_at`,
+      [username, passwordHash, uploadsEnabled]
     );
     const row = inserted.rows[0];
     res.status(201).json({
@@ -353,6 +449,7 @@ app.post('/api/admin/users', async (req, res, next) => {
         username: row.username,
         role: row.role,
         accessEnabled: row.access_enabled,
+        uploadsEnabled: row.uploads_enabled === true,
         createdAt: row.created_at,
       },
     });
@@ -371,7 +468,7 @@ app.patch('/api/admin/users/:id', async (req, res, next) => {
     if (!admin) return;
     const id = req.params.id;
     const found = await query(
-      `SELECT id, username, role, access_enabled FROM users WHERE id = $1`,
+      `SELECT id, username, role, access_enabled, uploads_enabled FROM users WHERE id = $1`,
       [id]
     );
     const user = found.rows[0];
@@ -394,6 +491,13 @@ app.patch('/api/admin/users/:id', async (req, res, next) => {
         await query('DELETE FROM sessions WHERE user_id = $1', [id]);
       }
     }
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, 'uploadsEnabled')) {
+      if (typeof req.body.uploadsEnabled !== 'boolean') {
+        sendError(res, 400, 'uploadsEnabled must be true or false.');
+        return;
+      }
+      await query('UPDATE users SET uploads_enabled = $1 WHERE id = $2', [req.body.uploadsEnabled, id]);
+    }
     if (typeof req.body?.password === 'string') {
       const problem = validateCredentials(user.username, req.body.password);
       if (problem) {
@@ -407,7 +511,7 @@ app.patch('/api/admin/users/:id', async (req, res, next) => {
       }
     }
     const updated = await query(
-      `SELECT id, username, role, access_enabled, created_at FROM users WHERE id = $1`,
+      `SELECT id, username, role, access_enabled, uploads_enabled, created_at FROM users WHERE id = $1`,
       [id]
     );
     const row = updated.rows[0];
@@ -417,6 +521,7 @@ app.patch('/api/admin/users/:id', async (req, res, next) => {
         username: row.username,
         role: row.role,
         accessEnabled: row.access_enabled,
+        uploadsEnabled: row.uploads_enabled === true,
         createdAt: row.created_at,
       },
     });

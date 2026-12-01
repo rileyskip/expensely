@@ -20,6 +20,9 @@ export function getPool() {
       ...connectionConfig(process.env.DATABASE_URL),
       max: 5,
     });
+    pool.on('error', (error) => {
+      console.error('Idle database connection closed:', error.message);
+    });
   }
   return pool;
 }
@@ -57,7 +60,7 @@ export async function migrate() {
         applied_at timestamptz NOT NULL DEFAULT now()
       )
     `);
-    const migrations = ['001_users', '002_ledgers'];
+    const migrations = ['001_users', '002_ledgers', '003_uploads'];
     for (const id of migrations) {
       const existing = await client.query(
         `SELECT 1 FROM schema_migrations WHERE id = $1`,

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, FormEvent, ChangeEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { BalanceSnapshot, DatedTransfer, ExpenseItem, PaycheckSettings, SEED_EXPENSES, UserLedger, addRetroactivePaycheck, buildPaychecks, clearBrowserLedger, clearRecurringTemplate, descriptionStyle, estimatedRemainingByKey, formatMoney, includeInSchedule, installLedger, latestBalanceSnapshot, ledgerHasData, loadBalanceSnapshots, loadDatedTransfers, loadDescriptionChoices, loadExpenses, loadRemovedChoices, monthRange, parseDate, parseMoney, periodThroughToday, primaryAiSuggestion, projectedRecurringRows, readBrowserLedger, removeBalanceSnapshot, removeRetroactivePaycheck, removeStoredTransfer, resolvePaycheckSettings, saveBalanceSnapshot, saveDescriptionLists as storeDescriptionLists, savePaycheckSettings, savingsSuggestion, sumByCategory, upcomingSuggestions, updateRecurringTemplate } from '../expenses';
-import { getLedger, saveLedger } from '../ledgerApi';
+import { getLedger, importCheckingCsv, saveLedger } from '../ledgerApi';
 
 const statusClasses = {
   Scheduled: 'bg-blue-500',
@@ -439,7 +439,7 @@ function DescriptionField({
   );
 }
 
-function ExpenseTracker({ username }: { username: string }) {
+function ExpenseTracker({ username, canUpload }: { username: string; canUpload: boolean }) {
   const normalizedUsername = username.trim().toLowerCase();
   const [spendingData, setSpendingData] = useState<ExpenseItem[]>(initialData);
   const [showAddForm, setShowAddForm] = useState(false);
@@ -474,6 +474,9 @@ function ExpenseTracker({ username }: { username: string }) {
   const [readyFor, setReadyFor] = useState<string | null>(null);
   const [loadError, setLoadError] = useState('');
   const [saveError, setSaveError] = useState('');
+  const [uploadNote, setUploadNote] = useState('');
+  const [uploadError, setUploadError] = useState('');
+  const [uploading, setUploading] = useState(false);
   const saveQueue = useRef(Promise.resolve());
   const persistEnabled = useRef(false);
   const rememberChange = () => {
@@ -667,6 +670,35 @@ function ExpenseTracker({ username }: { username: string }) {
       }
       return { ...item, source: 'transfer-in', descriptionManual: true };
     }));
+  };
+
+  const uploadCsv = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setUploadError('');
+    setUploadNote('');
+    setUploading(true);
+    persistEnabled.current = false;
+    saveQueue.current = saveQueue.current
+      .catch(() => undefined)
+      .then(async () => {
+        const csv = await file.text();
+        const result = await importCheckingCsv(csv, file.name);
+        persistEnabled.current = false;
+        installLedger(normalizedUsername, result.ledger);
+        setSpendingData(loadExpenses(normalizedUsername));
+        setStatementTransfers(loadDatedTransfers(normalizedUsername));
+        setUploadNote(
+          `Added ${result.added} expenses from ${file.name}. ${result.skipped} duplicates were skipped. ${result.income} deposits and ${result.transfers} savings transfers were left out of spending.`
+        );
+      })
+      .catch((caught: unknown) => {
+        setUploadError(caught instanceof Error ? caught.message : 'That CSV could not be imported.');
+      })
+      .finally(() => {
+        setUploading(false);
+      });
   };
 
   const closeAddForm = () => {
@@ -1008,13 +1040,29 @@ function ExpenseTracker({ username }: { username: string }) {
             Your Expense Manager
           </h1>
           {saveError && <p className="mt-1 text-sm text-red-600">{saveError}</p>}
+          {uploadNote && <p className="mt-1 text-sm text-gray-600">{uploadNote}</p>}
+          {uploadError && <p className="mt-1 text-sm text-red-600">{uploadError}</p>}
         </div>
-        <button
-          onClick={() => setShowAddForm(true)}
-          className="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 btn w-full md:w-auto"
-        >
-          Add New Expense
-        </button>
+        <div className="flex flex-col gap-2 w-full md:w-auto">
+          {canUpload && (
+            <label className="bg-white text-blue-600 border border-blue-500 px-4 py-2 rounded-md hover:bg-blue-50 btn text-center cursor-pointer">
+              {uploading ? 'Uploading…' : 'Upload CSV'}
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                className="sr-only"
+                onChange={uploadCsv}
+                disabled={uploading}
+              />
+            </label>
+          )}
+          <button
+            onClick={() => setShowAddForm(true)}
+            className="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 btn w-full md:w-auto"
+          >
+            Add New Expense
+          </button>
+        </div>
       </div>
 
       <form onSubmit={addBalance} className="mb-6 flex flex-wrap items-end gap-3">

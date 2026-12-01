@@ -9,6 +9,7 @@ function AdminPanel({ currentUserId }: AdminPanelProps) {
   const [users, setUsers] = useState<AccessUser[]>([]);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [uploadsEnabled, setUploadsEnabled] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
 
@@ -28,14 +29,25 @@ function AdminPanel({ currentUserId }: AdminPanelProps) {
     setError('');
     setPending(true);
     try {
-      await createUser(username, password);
+      await createUser(username, password, uploadsEnabled);
       setUsername('');
       setPassword('');
+      setUploadsEnabled(false);
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not add that account.');
     } finally {
       setPending(false);
+    }
+  };
+
+  const setUploads = async (user: AccessUser, allowed: boolean) => {
+    setError('');
+    try {
+      await updateUser(user.id, { uploadsEnabled: allowed });
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not update upload permission.');
     }
   };
 
@@ -64,7 +76,7 @@ function AdminPanel({ currentUserId }: AdminPanelProps) {
     <section className="mb-8 p-6 bg-white rounded-lg shadow-md">
       <h2 className="text-xl font-bold text-gray-800">Access</h2>
       <p className="mt-1 text-sm text-gray-600">
-        Accounts live in the database. Someone can sign in only after you add them here.
+        Accounts live in the database. Someone can sign in only after you add them here. CSV upload stays off until you allow it.
       </p>
       <form onSubmit={handleCreate} className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
         <div>
@@ -101,6 +113,14 @@ function AdminPanel({ currentUserId }: AdminPanelProps) {
         >
           {pending ? 'Adding…' : 'Give access'}
         </button>
+        <label className="sm:col-span-3 flex items-center gap-2 text-sm text-gray-700">
+          <input
+            type="checkbox"
+            checked={uploadsEnabled}
+            onChange={(event) => setUploadsEnabled(event.target.checked)}
+          />
+          Allow CSV upload
+        </label>
       </form>
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
       <div className="table-container mt-4">
@@ -110,6 +130,7 @@ function AdminPanel({ currentUserId }: AdminPanelProps) {
               <th className="py-2 pr-4 font-medium">Username</th>
               <th className="py-2 pr-4 font-medium">Role</th>
               <th className="py-2 pr-4 font-medium">Access</th>
+              <th className="py-2 pr-4 font-medium">Uploads</th>
               <th className="py-2 font-medium"> </th>
             </tr>
           </thead>
@@ -119,25 +140,35 @@ function AdminPanel({ currentUserId }: AdminPanelProps) {
                 <td className="py-2 pr-4 text-gray-800">{user.username}</td>
                 <td className="py-2 pr-4 text-gray-600">{user.role}</td>
                 <td className="py-2 pr-4 text-gray-600">{user.accessEnabled ? 'Allowed' : 'Blocked'}</td>
+                <td className="py-2 pr-4 text-gray-600">{user.uploadsEnabled ? 'Allowed' : 'Off'}</td>
                 <td className="py-2 text-right">
-                  {user.id !== currentUserId && (
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setAccess(user, !user.accessEnabled)}
-                        className="text-blue-600 hover:text-blue-800"
-                      >
-                        {user.accessEnabled ? 'Block' : 'Allow'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => remove(user)}
-                        className="text-red-600 hover:text-red-800"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  )}
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setUploads(user, !user.uploadsEnabled)}
+                      className="text-blue-600 hover:text-blue-800"
+                    >
+                      {user.uploadsEnabled ? 'Stop uploads' : 'Allow uploads'}
+                    </button>
+                    {user.id !== currentUserId && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setAccess(user, !user.accessEnabled)}
+                          className="text-blue-600 hover:text-blue-800"
+                        >
+                          {user.accessEnabled ? 'Block' : 'Allow'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => remove(user)}
+                          className="text-red-600 hover:text-red-800"
+                        >
+                          Remove
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}
