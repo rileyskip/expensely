@@ -28,3 +28,18 @@ export function saveLedger(ledger: UserLedger) {
     body: JSON.stringify(ledger),
   });
 }
+
+export interface CsvImportResult {
+  added: number;
+  skipped: number;
+  income: number;
+  transfers: number;
+  ledger: UserLedger;
+}
+
+export function importCheckingCsv(csv: string, fileName: string) {
+  return request<CsvImportResult>('/api/ledger/csv', {
+    method: 'POST',
+    body: JSON.stringify({ csv, fileName }),
+  });
+}

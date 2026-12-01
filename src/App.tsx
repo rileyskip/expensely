@@ -135,7 +135,7 @@ function App() {
         ) : (
           <>
             {user.role === 'admin' && showAccess && <AdminPanel currentUserId={user.id} />}
-            <ExpenseTracker username={user.username} />
+            <ExpenseTracker username={user.username} canUpload={user.uploadsEnabled} />
           </>
         )}
       </main>
