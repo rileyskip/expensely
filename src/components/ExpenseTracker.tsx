@@ -1,13 +1,13 @@
-import { useState, useEffect, useRef, FormEvent, ChangeEvent } from 'react';
+import { useState, useEffect, useRef, ChangeEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { BalanceSnapshot, DatedTransfer, ExpenseItem, PaycheckSettings, SEED_EXPENSES, UserLedger, addRetroactivePaycheck, buildPaychecks, clearBrowserLedger, clearRecurringTemplate, descriptionStyle, estimatedRemainingByKey, formatMoney, includeInSchedule, installLedger, latestBalanceSnapshot, ledgerHasData, loadBalanceSnapshots, loadDatedTransfers, loadDescriptionChoices, loadExpenses, loadRemovedChoices, monthRange, parseDate, parseMoney, periodThroughToday, primaryAiSuggestion, projectedRecurringRows, readBrowserLedger, removeBalanceSnapshot, removeRetroactivePaycheck, removeStoredTransfer, resolvePaycheckSettings, saveBalanceSnapshot, saveDescriptionLists as storeDescriptionLists, savePaycheckSettings, savingsSuggestion, sumByCategory, upcomingSuggestions, updateRecurringTemplate } from '../expenses';
+import { BalanceSnapshot, DatedTransfer, ExpenseItem, PaycheckSettings, SEED_EXPENSES, UserLedger, addRetroactivePaycheck, buildPaychecks, clearBrowserLedger, clearRecurringTemplate, descriptionStyle, estimatedRemainingByKey, formatMoney, includeInSchedule, installLedger, latestBalanceSnapshot, ledgerHasData, loadBalanceSnapshots, loadDatedTransfers, loadDescriptionChoices, loadExpenses, loadRemovedChoices, monthRange, parseDate, parseMoney, periodThroughToday, primaryAiSuggestion, projectedRecurringRows, readBrowserLedger, removeBalanceSnapshot, removeRetroactivePaycheck, removeStoredTransfer, resolvePaycheckSettings, saveBalanceSnapshot, saveDescriptionLists as storeDescriptionLists, savePaycheckSettings, savingsSuggestion, sumByCategory, todayISO, upcomingSuggestions, updateRecurringTemplate } from '../expenses';
 import { getLedger, importCheckingCsv, saveLedger } from '../ledgerApi';
 
 const statusClasses = {
-  Scheduled: 'bg-blue-500',
-  Pending: 'bg-yellow-500',
-  Upcoming: 'bg-purple-500',
-  Paid: 'bg-green-500',
+  Scheduled: 'border border-gray-300 text-gray-900',
+  Pending: 'border border-[#cbb892] text-[#6e4810]',
+  Upcoming: 'border border-gray-300 text-gray-600',
+  Paid: 'border border-[#b7c9bb] text-[#245c34]',
 };
 
 const initialData: ExpenseItem[] = SEED_EXPENSES;
@@ -37,12 +37,69 @@ function descriptionLabel(value: string): string {
 }
 
 function DescriptionBadge({ value }: { value: string }) {
+  const color = descriptionStyle(value).hex;
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-sm font-medium ${descriptionStyle(value).badge}`}>
+    <span
+      className="inline-flex items-center rounded-full px-2.5 py-0.5 text-sm font-medium leading-5"
+      style={{
+        backgroundColor: `${color}22`,
+        color,
+        boxShadow: `inset 0 0 0 1px ${color}55`,
+      }}
+    >
       {descriptionLabel(value)}
     </span>
   );
 }
+
+function IconFrame({ children }: { children: ReactNode }) {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+function GasIcon() {
+  return (
+    <IconFrame>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M5 20V7a2 2 0 012-2h6a2 2 0 012 2v13M5 20h10M7.5 9h5M15 11h2a1.5 1.5 0 011.5 1.5V17a2 2 0 004 0v-4.5L20 10" />
+    </IconFrame>
+  );
+}
+
+function GroceriesIcon() {
+  return (
+    <IconFrame>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M6.5 8h11l-1 12h-9l-1-12zM9 8V6.5a3 3 0 016 0V8" />
+    </IconFrame>
+  );
+}
+
+function EatingOutIcon() {
+  return (
+    <IconFrame>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M7 3v7M5 3v4a2 2 0 004 0V3M5 12v9M16 3c1.2 2.4 2 4 2 6.5V21M16 3v18" />
+    </IconFrame>
+  );
+}
+
+function OtherIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true">
+      <circle cx="6" cy="12" r="1.4" />
+      <circle cx="12" cy="12" r="1.4" />
+      <circle cx="18" cy="12" r="1.4" />
+    </svg>
+  );
+}
+
+const QUICK_ACTIONS: { description: string; label: string; icon: ReactNode; need: boolean }[] = [
+  { description: 'gas', label: 'Gas', icon: <GasIcon />, need: true },
+  { description: 'groceries', label: 'Groceries', icon: <GroceriesIcon />, need: true },
+  { description: 'eating out', label: 'Eating out', icon: <EatingOutIcon />, need: false },
+  { description: 'Other', label: 'Other', icon: <OtherIcon />, need: false },
+];
 
 function RemainingAmount({ value }: { value: number | undefined }) {
   if (value === undefined || !Number.isFinite(value)) return <span className="text-gray-400">—</span>;
@@ -134,6 +191,8 @@ function CategoryPie({ slices }: { slices: { label: string; value: number; color
   );
 }
 
+type EntryKind = 'expense' | 'bill' | 'transfer' | 'balance' | 'paycheck';
+
 type RowEdit =
   | { kind: 'expense'; index: number }
   | { kind: 'recurring'; source: ExpenseItem }
@@ -174,6 +233,13 @@ function getMonthYear(dateStr: string): string {
   const d = parseDate(dateStr);
   if (isNaN(d.getTime())) return '';
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function isStoredBill(item: ExpenseItem): boolean {
+  if (item.source === 'paycheck' || item.source === 'balance' || item.source === 'recurring' || item.source === 'transfer-in' || item.source === 'transfer-out') {
+    return false;
+  }
+  return item.description.trim().toLowerCase() === 'bills' || !!item.recurringMonthly;
 }
 
 function countsAsSpending(item: ExpenseItem): boolean {
@@ -429,7 +495,7 @@ function DescriptionField({
         <button
           type="button"
           onClick={addChoice}
-          className="shrink-0 bg-blue-500 text-white px-3 py-2 rounded-md hover:bg-blue-600 text-sm"
+          className="btn-primary shrink-0 px-3"
         >
           Add
         </button>
@@ -443,8 +509,11 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
   const normalizedUsername = username.trim().toLowerCase();
   const [spendingData, setSpendingData] = useState<ExpenseItem[]>(initialData);
   const [showAddForm, setShowAddForm] = useState(false);
-  const [entryKind, setEntryKind] = useState<'expense' | 'paycheck' | 'transfer-in'>('expense');
-  const [panel, setPanel] = useState<'expenses' | 'insights'>('expenses');
+  const [entryKind, setEntryKind] = useState<EntryKind>('expense');
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [transferDirection, setTransferDirection] = useState<'in' | 'out'>('in');
+  const [panel, setPanel] = useState<'expenses' | 'bills' | 'insights'>('expenses');
+  const addMenuRef = useRef<HTMLDivElement>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<RowEdit | null>(null);
   const [newExpense, setNewExpense] = useState<Omit<ExpenseItem, 'amount'> & { amount: number }>({
@@ -460,6 +529,7 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [selectedDescription, setSelectedDescription] = useState<string>('all');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [customChoices, setCustomChoices] = useState<string[]>(() => loadDescriptionChoices(normalizedUsername));
   const [removedChoices, setRemovedChoices] = useState<string[]>(() => loadRemovedChoices(normalizedUsername));
   const [editOtherText, setEditOtherText] = useState('');
@@ -470,7 +540,6 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
   const [statementTransfers, setStatementTransfers] = useState<DatedTransfer[]>(() => loadDatedTransfers(normalizedUsername));
   const [balanceDate, setBalanceDate] = useState('');
   const [balanceAmount, setBalanceAmount] = useState('');
-  const [balanceNote, setBalanceNote] = useState('');
   const [readyFor, setReadyFor] = useState<string | null>(null);
   const [loadError, setLoadError] = useState('');
   const [saveError, setSaveError] = useState('');
@@ -593,6 +662,52 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
 
   const paychecks = buildPaychecks(new Date(), paycheckSettings).filter(item => includeInSchedule(item));
 
+  useEffect(() => {
+    if (!addMenuOpen) return;
+    const onMouseDown = (event: MouseEvent) => {
+      if (!addMenuRef.current?.contains(event.target as Node)) setAddMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAddMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [addMenuOpen]);
+
+  const blankEntry = (): Omit<ExpenseItem, 'amount'> & { amount: number } => ({
+    merchant: '',
+    date: '',
+    amount: 0,
+    description: '',
+    descriptionText: '',
+    need: false,
+    status: 'Scheduled',
+    recurringMonthly: false,
+  });
+
+  const openEntry = (kind: EntryKind, preset?: Partial<Omit<ExpenseItem, 'amount'> & { amount: number }>) => {
+    setEntryKind(kind);
+    setPastPayNote('');
+    setAddMenuOpen(false);
+    setShowAddForm(true);
+    if (kind === 'transfer') setTransferDirection('in');
+    if (kind !== 'balance') setNewExpense({ ...blankEntry(), ...preset });
+  };
+
+  const openQuick = (description: string, need: boolean) => {
+    openEntry('expense', {
+      description,
+      date: todayISO(),
+      status: 'Paid',
+      need,
+    });
+    setPanel('expenses');
+  };
+
   const addPastPaycheck = () => {
     rememberChange();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(newExpense.date)) {
@@ -631,32 +746,67 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
     setNewExpense(current => ({ ...current, date: '' }));
   };
 
-  const addTransferIn = () => {
+  const addTransfer = () => {
     rememberChange();
+    const inbound = transferDirection === 'in';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(newExpense.date)) {
-      setPastPayNote('Choose the date the money was transferred in.');
+      setPastPayNote(inbound ? 'Choose the date the money was transferred in.' : 'Choose the date the money was transferred out.');
       return;
     }
     const amount = Math.abs(Number(newExpense.amount));
     if (!Number.isFinite(amount) || amount <= 0) {
-      setPastPayNote('Enter the amount that was transferred in.');
+      setPastPayNote(inbound ? 'Enter the amount that was transferred in.' : 'Enter the amount that was transferred out.');
       return;
     }
     setSpendingData(current => [...current, {
-      merchant: newExpense.merchant.trim() || 'Transfer in',
+      merchant: newExpense.merchant.trim() || (inbound ? 'Transfer in' : 'Transfer out'),
       date: newExpense.date,
       amount: formatMoney(amount),
-      description: 'transfer in',
-      descriptionText: 'Transferred in',
+      description: inbound ? 'transfer in' : 'transfer out',
+      descriptionText: inbound ? 'Transferred in' : 'Transferred out',
       need: false,
       status: 'Paid',
-      source: 'transfer-in',
+      source: inbound ? 'transfer-in' : 'transfer-out',
       descriptionManual: true,
     }]);
     setPastPayNote('');
     setShowAddForm(false);
     setEntryKind('expense');
-    setNewExpense(current => ({ ...current, merchant: '', date: '', amount: 0, description: '', descriptionText: '' }));
+    setNewExpense(blankEntry());
+  };
+
+  const handleAddBill = () => {
+    rememberChange();
+    const amount = Math.abs(Number(newExpense.amount));
+    if (!newExpense.merchant.trim()) {
+      setPastPayNote('Enter the bill name.');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(newExpense.date)) {
+      setPastPayNote('Choose the due date.');
+      return;
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setPastPayNote('Enter the bill amount.');
+      return;
+    }
+    const dueLater = newExpense.date > todayISO();
+    setSpendingData(current => [...current, {
+      merchant: newExpense.merchant.trim(),
+      date: newExpense.date,
+      amount: formatMoney(amount),
+      description: 'bills',
+      descriptionText: '',
+      need: true,
+      status: dueLater ? 'Upcoming' : 'Scheduled',
+      recurringMonthly: !!newExpense.recurringMonthly,
+      descriptionManual: true,
+    }]);
+    setPastPayNote('');
+    setShowAddForm(false);
+    setEntryKind('expense');
+    setNewExpense(blankEntry());
+    setPanel('bills');
   };
 
   const markTransferredIn = (index: number, transferredIn: boolean) => {
@@ -703,6 +853,7 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
 
   const closeAddForm = () => {
     setShowAddForm(false);
+    setAddMenuOpen(false);
     setEntryKind('expense');
     setPastPayNote('');
   };
@@ -713,27 +864,28 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
     if (next) setPaycheckSettings(next);
   };
 
-  const addBalance = (event: FormEvent) => {
+  const recordBalance = () => {
     rememberChange();
-    event.preventDefault();
     const amount = Number(balanceAmount);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(balanceDate)) {
-      setBalanceNote('Choose the date of this balance.');
+      setPastPayNote('Choose the date of this balance.');
       return;
     }
     if (!Number.isFinite(amount)) {
-      setBalanceNote('Enter the current account balance.');
+      setPastPayNote('Enter the current account balance.');
       return;
     }
     const next = saveBalanceSnapshot(normalizedUsername, balanceDate, amount);
     if (!next) {
-      setBalanceNote('Choose the date of this balance.');
+      setPastPayNote('Choose the date of this balance.');
       return;
     }
     setBalanceSnapshots(next);
-    setBalanceNote('Account balance recorded.');
+    setPastPayNote('');
     setBalanceDate('');
     setBalanceAmount('');
+    setShowAddForm(false);
+    setEntryKind('expense');
   };
 
   const removeBalance = (date: string) => {
@@ -756,6 +908,17 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
     selectedDescription === 'all' || description.toLowerCase() === selectedDescription;
 
   const recurringItems = projectedRecurringRows(spendingData);
+  const billRows = spendingData
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => isStoredBill(item))
+    .sort((a, b) => a.item.date.localeCompare(b.item.date) || a.item.merchant.localeCompare(b.item.merchant));
+  const nextBillDue = (item: ExpenseItem): string | null => {
+    const match = recurringItems.find(row => (
+      row.merchant.trim().toLowerCase() === item.merchant.trim().toLowerCase()
+      && Math.abs(parseMoney(row.amount) - parseMoney(item.amount)) < 0.009
+    ));
+    return match?.date || null;
+  };
   const rowKey = (item: ExpenseItem, index: number) =>
     item.transferKey ? `transfer-${item.transferKey}` : index >= 0 ? `expense-${index}` : `${item.source || 'row'}-${item.date}-${item.merchant}-${item.amount}`;
   const importedTransfers = transferRows(statementTransfers);
@@ -1005,23 +1168,96 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
   const dateLocked = editTarget?.kind === 'paycheck' && !editTarget.added;
   const statusLocked = identityLocked || editTarget?.kind === 'recurring';
 
-  const monthTabs = (
-    <div className="flex flex-wrap gap-2 mb-4">
-      <button
-        className={`px-4 py-2 rounded-md border ${selectedMonth === 'all' ? 'bg-blue-500 text-white' : 'bg-white text-blue-500 border-blue-500'} transition`}
-        onClick={() => setSelectedMonth('all')}
-      >
-        All months
-      </button>
-      {months.map((m, i) => (
+  const filtersActive = selectedMonth !== 'all' || selectedDescription !== 'all';
+  const activeMonthLabel = selectedMonth === 'all'
+    ? ''
+    : monthLabels[months.indexOf(selectedMonth)] || selectedMonth;
+  const clearFilters = () => {
+    setSelectedMonth('all');
+    setSelectedDescription('all');
+  };
+  const filterChipClass = 'inline-flex items-center gap-1 rounded-full border border-gray-300 bg-white px-2.5 py-1 text-sm text-gray-800 hover:bg-gray-50';
+  const filterPanel = (
+    <div className="mb-4">
+      <div className="flex flex-wrap items-center gap-2">
         <button
-          key={m}
-          className={`px-4 py-2 rounded-md border ${selectedMonth === m ? 'bg-blue-500 text-white' : 'bg-white text-blue-500 border-blue-500'} transition`}
-          onClick={() => setSelectedMonth(m)}
+          type="button"
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen(open => !open)}
+          className="btn-secondary"
         >
-          {monthLabels[i]}
+          {filtersOpen ? 'Hide filter' : 'Add filter'}
         </button>
-      ))}
+        {!filtersOpen && selectedMonth !== 'all' && (
+          <button type="button" className={filterChipClass} onClick={() => setSelectedMonth('all')}>
+            {activeMonthLabel}
+            <span aria-hidden="true">×</span>
+            <span className="sr-only">Remove month filter</span>
+          </button>
+        )}
+        {!filtersOpen && selectedDescription !== 'all' && (
+          <button type="button" className={filterChipClass} onClick={() => setSelectedDescription('all')}>
+            {descriptionLabel(selectedDescription)}
+            <span aria-hidden="true">×</span>
+            <span className="sr-only">Remove description filter</span>
+          </button>
+        )}
+        {!filtersOpen && filtersActive && (
+          <button type="button" onClick={clearFilters} className="text-sm font-medium text-gray-600 underline">
+            Clear
+          </button>
+        )}
+      </div>
+      {filtersOpen && (
+        <div className="mt-3 rounded-[0.75rem] border border-gray-300 bg-white p-4 shadow-[0_1px_2px_rgba(31,26,20,0.05)]">
+          <div className="space-y-4">
+            <div>
+              <p className="text-sm font-medium text-gray-900">Month</p>
+              <div className="kind-switch mt-2 mb-0" role="group" aria-label="Month">
+                <button
+                  type="button"
+                  aria-pressed={selectedMonth === 'all'}
+                  className="kind-option"
+                  onClick={() => setSelectedMonth('all')}
+                >
+                  All months
+                </button>
+                {months.map((month, index) => (
+                  <button
+                    key={month}
+                    type="button"
+                    aria-pressed={selectedMonth === month}
+                    className="kind-option"
+                    onClick={() => setSelectedMonth(month)}
+                  >
+                    {monthLabels[index]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="max-w-xs">
+              <label htmlFor="description-filter" className="block text-sm font-medium text-gray-900">Description</label>
+              <select
+                id="description-filter"
+                aria-label="Filter by description"
+                value={selectedDescription}
+                onChange={event => setSelectedDescription(event.target.value)}
+                className="form-input mt-2"
+              >
+                <option value="all">All descriptions</option>
+                {descriptionFilters.map(value => (
+                  <option key={value} value={value}>{descriptionLabel(value)}</option>
+                ))}
+              </select>
+            </div>
+            {filtersActive && (
+              <button type="button" onClick={clearFilters} className="text-sm font-medium text-gray-600 underline">
+                Clear filters
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 
@@ -1034,90 +1270,116 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
 
   return (
     <div>
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-8">
-        <div className="mb-4 md:mb-0">
-          <h1 className="text-3xl font-bold text-gray-900">
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl text-gray-900">
             Your Expense Manager
           </h1>
           {saveError && <p className="mt-1 text-sm text-red-600">{saveError}</p>}
           {uploadNote && <p className="mt-1 text-sm text-gray-600">{uploadNote}</p>}
           {uploadError && <p className="mt-1 text-sm text-red-600">{uploadError}</p>}
         </div>
-        <div className="flex flex-col gap-2 w-full md:w-auto">
-          {canUpload && (
-            <label className="bg-white text-blue-600 border border-blue-500 px-4 py-2 rounded-md hover:bg-blue-50 btn text-center cursor-pointer">
-              {uploading ? 'Uploading…' : 'Upload CSV'}
-              <input
-                type="file"
-                accept=".csv,text/csv"
-                className="sr-only"
-                onChange={uploadCsv}
-                disabled={uploading}
-              />
-            </label>
-          )}
-          <button
-            onClick={() => setShowAddForm(true)}
-            className="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 btn w-full md:w-auto"
-          >
-            Add New Expense
-          </button>
-        </div>
+        {canUpload && (
+          <label className="btn-secondary cursor-pointer text-center">
+            {uploading ? 'Importing…' : 'Import CSV'}
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              className="sr-only"
+              onChange={uploadCsv}
+              disabled={uploading}
+            />
+          </label>
+        )}
       </div>
 
-      <form onSubmit={addBalance} className="mb-6 flex flex-wrap items-end gap-3">
-        <div>
-          <label htmlFor="balance-date" className="block text-sm font-medium text-gray-700">Account balance date</label>
-          <input
-            id="balance-date"
-            type="date"
-            value={balanceDate}
-            onChange={event => setBalanceDate(event.target.value)}
-            className="mt-1 block rounded-md border-gray-300 shadow-sm form-input"
-          />
+      <section className="mb-5 rounded-[0.75rem] border border-gray-300 bg-white p-4 shadow-[0_1px_2px_rgba(31,26,20,0.05)]" aria-labelledby="quick-actions-heading">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id="quick-actions-heading" className="text-lg text-gray-900">Quick Actions</h2>
+            <p className="mt-0.5 text-sm text-gray-600">Add a basic expense for today. Use Add new for bills, transfers, and other entries.</p>
+          </div>
+          <div className="relative" ref={addMenuRef}>
+            <button
+              type="button"
+              aria-expanded={addMenuOpen}
+              aria-haspopup="menu"
+              onClick={() => setAddMenuOpen(open => !open)}
+              className="btn-primary"
+            >
+              Add new
+            </button>
+            {addMenuOpen && (
+              <div role="menu" className="menu-panel absolute right-0 z-40 mt-1 w-56 py-1">
+                {([
+                  ['expense', 'Expense'],
+                  ['bill', 'Bill'],
+                  ['transfer', 'Transfer'],
+                  ['balance', 'Current balance reset'],
+                  ['paycheck', 'Paycheck'],
+                ] as [EntryKind, string][]).map(([kind, label]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => openEntry(
+                      kind,
+                      kind === 'bill'
+                        ? { description: 'bills', need: true, status: 'Upcoming', recurringMonthly: true }
+                        : undefined
+                    )}
+                    className="block w-full px-3 py-2 text-left text-sm text-gray-900 hover:bg-gray-100"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
-        <div>
-          <label htmlFor="balance-amount" className="block text-sm font-medium text-gray-700">Current balance</label>
-          <input
-            id="balance-amount"
-            type="number"
-            step="0.01"
-            value={balanceAmount}
-            onChange={event => setBalanceAmount(event.target.value)}
-            className="mt-1 block rounded-md border-gray-300 shadow-sm form-input"
-          />
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {QUICK_ACTIONS.map(action => (
+            <button
+              key={action.description}
+              type="button"
+              onClick={() => openQuick(action.description, action.need)}
+              className="flex items-center gap-2 rounded-[0.5rem] border border-gray-300 bg-gray-50 px-3 py-3 text-left text-sm font-semibold text-gray-900 transition hover:border-gray-900 hover:bg-white"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[0.4rem] border border-gray-300 bg-white text-gray-800">
+                {action.icon}
+              </span>
+              {action.label}
+            </button>
+          ))}
         </div>
-        <button type="submit" className="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 btn">
-          Add balance
-        </button>
-        {balanceNote && <p className="text-sm text-gray-600">{balanceNote}</p>}
-      </form>
+      </section>
 
       {showAddForm && (
-        <div className="mb-8 p-6 bg-white rounded-lg shadow-md">
-          <h2 className="text-xl font-bold mb-4">{entryKind === 'paycheck' ? 'Add paycheck' : entryKind === 'transfer-in' ? 'Add transfer in' : 'Add New Expense'}</h2>
-          <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="What to add">
-            <button
-              type="button"
-              onClick={() => { setEntryKind('expense'); setPastPayNote(''); }}
-              className={`px-4 py-2 rounded-md border ${entryKind === 'expense' ? 'bg-blue-500 text-white border-blue-500' : 'bg-white text-blue-500 border-blue-500'}`}
-            >
-              Expense
-            </button>
-            <button
-              type="button"
-              onClick={() => { setEntryKind('paycheck'); setPastPayNote(''); }}
-              className={`px-4 py-2 rounded-md border ${entryKind === 'paycheck' ? 'bg-blue-500 text-white border-blue-500' : 'bg-white text-blue-500 border-blue-500'}`}
-            >
-              Paycheck
-            </button>
-            <button
-              type="button"
-              onClick={() => { setEntryKind('transfer-in'); setPastPayNote(''); }}
-              className={`px-4 py-2 rounded-md border ${entryKind === 'transfer-in' ? 'bg-blue-500 text-white border-blue-500' : 'bg-white text-blue-500 border-blue-500'}`}
-            >
-              Transfer in
-            </button>
+        <div className="form-panel mb-4">
+          <h2 className="text-xl">{entryKind === 'paycheck' ? 'Add paycheck' : entryKind === 'bill' ? 'Add bill' : entryKind === 'transfer' ? 'Add transfer' : entryKind === 'balance' ? 'Current balance reset' : 'Add expense'}</h2>
+          <div className="kind-switch" role="group" aria-label="What to add">
+            {([
+              ['expense', 'Expense'],
+              ['bill', 'Bill'],
+              ['transfer', 'Transfer'],
+              ['balance', 'Current balance reset'],
+              ['paycheck', 'Paycheck'],
+            ] as [EntryKind, string][]).map(([kind, label]) => (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={entryKind === kind}
+                onClick={() => openEntry(
+                  kind,
+                  kind === 'bill'
+                    ? { description: 'bills', need: true, status: 'Upcoming', recurringMonthly: true }
+                    : undefined
+                )}
+                className="kind-option"
+              >
+                {label}
+              </button>
+            ))}
           </div>
           {entryKind === 'paycheck' ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1146,13 +1408,14 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
                       onChange={event => setPayInterval(event.target.value)}
                       className="mt-1 block w-full rounded-md border-gray-300 shadow-sm form-input"
                     />
-                    <div className="mt-2 flex flex-wrap gap-2">
+                    <div className="kind-switch mt-2">
                       {[{ days: '7', label: 'Weekly' }, { days: '14', label: 'Every 2 weeks' }, { days: '30', label: 'Every 30 days' }].map(preset => (
                         <button
                           key={preset.days}
                           type="button"
+                          aria-pressed={payInterval === preset.days}
                           onClick={() => setPayInterval(preset.days)}
-                          className={`px-3 py-1 rounded-md border text-sm ${payInterval === preset.days ? 'bg-blue-500 text-white border-blue-500' : 'bg-white text-blue-600 border-blue-500'}`}
+                          className="kind-option"
                         >
                           {preset.label}
                         </button>
@@ -1178,43 +1441,141 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
               </p>
               {pastPayNote && <p className="md:col-span-2 text-sm text-gray-600">{pastPayNote}</p>}
             </div>
-          ) : entryKind === 'transfer-in' ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          ) : entryKind === 'transfer' ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="kind-switch md:col-span-2" role="group" aria-label="Transfer direction">
+                <button
+                  type="button"
+                  aria-pressed={transferDirection === 'in'}
+                  onClick={() => setTransferDirection('in')}
+                  className="kind-option"
+                >
+                  Transfer in
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={transferDirection === 'out'}
+                  onClick={() => setTransferDirection('out')}
+                  className="kind-option"
+                >
+                  Transfer out
+                </button>
+              </div>
               <div>
-                <label htmlFor="transfer-in-date" className="block text-sm font-medium text-gray-700">Date</label>
+                <label htmlFor="transfer-date" className="block text-sm font-medium text-gray-700">Date</label>
                 <input
-                  id="transfer-in-date"
+                  id="transfer-date"
                   type="date"
                   value={newExpense.date}
                   onChange={event => setNewExpense(current => ({ ...current, date: event.target.value }))}
-                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm form-input"
+                  className="mt-1 block w-full form-input"
                 />
               </div>
               <div>
-                <label htmlFor="transfer-in-amount" className="block text-sm font-medium text-gray-700">Amount</label>
+                <label htmlFor="transfer-amount" className="block text-sm font-medium text-gray-700">Amount</label>
                 <input
-                  id="transfer-in-amount"
+                  id="transfer-amount"
                   type="number"
                   step="0.01"
                   min="0"
                   value={newExpense.amount || ''}
                   onChange={event => setNewExpense(current => ({ ...current, amount: parseFloat(event.target.value) }))}
-                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm form-input"
+                  className="mt-1 block w-full form-input"
                 />
               </div>
               <div>
-                <label htmlFor="transfer-in-from" className="block text-sm font-medium text-gray-700">From</label>
+                <label htmlFor="transfer-account" className="block text-sm font-medium text-gray-700">{transferDirection === 'in' ? 'From' : 'To'}</label>
                 <input
-                  id="transfer-in-from"
+                  id="transfer-account"
                   type="text"
-                  placeholder="Savings or another account"
+                  placeholder={transferDirection === 'in' ? 'Savings or another account' : 'Savings or another account'}
                   value={newExpense.merchant}
                   onChange={event => setNewExpense(current => ({ ...current, merchant: event.target.value }))}
-                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm form-input"
+                  className="mt-1 block w-full form-input"
                 />
               </div>
               <p className="md:col-span-2 text-sm text-gray-600">
-                Adds this amount to the estimated balance. It stays separate from the paycheck schedule.
+                {transferDirection === 'in'
+                  ? 'Adds this amount to the estimated balance. It stays separate from the paycheck schedule.'
+                  : 'Subtracts this amount from the estimated balance. It stays out of spending categories.'}
+              </p>
+              {pastPayNote && <p className="md:col-span-2 text-sm text-gray-600">{pastPayNote}</p>}
+            </div>
+          ) : entryKind === 'bill' ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="bill-name" className="block text-sm font-medium text-gray-700">Bill</label>
+                <input
+                  id="bill-name"
+                  type="text"
+                  placeholder="Rent, electric, phone"
+                  value={newExpense.merchant}
+                  onChange={event => setNewExpense(current => ({ ...current, merchant: event.target.value }))}
+                  className="mt-1 block w-full form-input"
+                />
+              </div>
+              <div>
+                <label htmlFor="bill-amount" className="block text-sm font-medium text-gray-700">Amount</label>
+                <input
+                  id="bill-amount"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={newExpense.amount || ''}
+                  onChange={event => setNewExpense(current => ({ ...current, amount: parseFloat(event.target.value) }))}
+                  className="mt-1 block w-full form-input"
+                />
+              </div>
+              <div>
+                <label htmlFor="bill-due" className="block text-sm font-medium text-gray-700">Due date</label>
+                <input
+                  id="bill-due"
+                  type="date"
+                  value={newExpense.date}
+                  onChange={event => setNewExpense(current => ({ ...current, date: event.target.value }))}
+                  className="mt-1 block w-full form-input"
+                />
+              </div>
+              <div className="flex items-end">
+                <label className="choice-row w-full">
+                  <input
+                    type="checkbox"
+                    checked={!!newExpense.recurringMonthly}
+                    onChange={event => setNewExpense(current => ({ ...current, recurringMonthly: event.target.checked }))}
+                  />
+                  Repeats monthly on this day
+                </label>
+              </div>
+              <p className="md:col-span-2 text-sm text-gray-600">
+                Bills show in the Bills section with their due date. A monthly bill is listed again next month unless that month already has the same bill.
+              </p>
+              {pastPayNote && <p className="md:col-span-2 text-sm text-gray-600">{pastPayNote}</p>}
+            </div>
+          ) : entryKind === 'balance' ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="balance-date" className="block text-sm font-medium text-gray-700">Balance date</label>
+                <input
+                  id="balance-date"
+                  type="date"
+                  value={balanceDate}
+                  onChange={event => setBalanceDate(event.target.value)}
+                  className="mt-1 block w-full form-input"
+                />
+              </div>
+              <div>
+                <label htmlFor="balance-amount" className="block text-sm font-medium text-gray-700">Current balance</label>
+                <input
+                  id="balance-amount"
+                  type="number"
+                  step="0.01"
+                  value={balanceAmount}
+                  onChange={event => setBalanceAmount(event.target.value)}
+                  className="mt-1 block w-full form-input"
+                />
+              </div>
+              <p className="md:col-span-2 text-sm text-gray-600">
+                Replaces the running estimate from this date forward. Later paychecks add to it, and later spending subtracts.
               </p>
               {pastPayNote && <p className="md:col-span-2 text-sm text-gray-600">{pastPayNote}</p>}
             </div>
@@ -1271,23 +1632,26 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
               </div>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700">Need</label>
-              <input
-                type="checkbox"
-                checked={newExpense.need}
-                onChange={(e) => setNewExpense({ ...newExpense, need: e.target.checked })}
-                className="mt-1"
-              />
+              <span className="block text-sm font-medium text-gray-700">Need</span>
+              <label className="choice-row">
+                <input
+                  type="checkbox"
+                  checked={newExpense.need}
+                  onChange={(e) => setNewExpense({ ...newExpense, need: e.target.checked })}
+                />
+                Count this as a need
+              </label>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700">Recurring</label>
-              <input
-                type="checkbox"
-                checked={!!newExpense.recurringMonthly}
-                onChange={(e) => setNewExpense({ ...newExpense, recurringMonthly: e.target.checked })}
-                className="mt-1"
-              />
-              <span className="ml-2 text-sm text-gray-600">Repeats monthly</span>
+              <span className="block text-sm font-medium text-gray-700">Recurring</span>
+              <label className="choice-row">
+                <input
+                  type="checkbox"
+                  checked={!!newExpense.recurringMonthly}
+                  onChange={(e) => setNewExpense({ ...newExpense, recurringMonthly: e.target.checked })}
+                />
+                Repeats monthly
+              </label>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700">Status</label>
@@ -1304,75 +1668,66 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
             </div>
           </div>
           )}
-          <div className="mt-4 flex justify-end space-x-2">
+          <div className="form-actions">
             <button
+              type="button"
               onClick={closeAddForm}
-              className="bg-gray-500 text-white px-4 py-2 rounded-md hover:bg-gray-600 btn"
+              className="btn-secondary"
             >
               Cancel
             </button>
             <button
-              onClick={entryKind === 'paycheck' ? addPastPaycheck : entryKind === 'transfer-in' ? addTransferIn : handleAddExpense}
-              className="bg-green-500 text-white px-4 py-2 rounded-md hover:bg-green-600 btn"
+              type="button"
+              onClick={entryKind === 'paycheck' ? addPastPaycheck : entryKind === 'transfer' ? addTransfer : entryKind === 'bill' ? handleAddBill : entryKind === 'balance' ? recordBalance : handleAddExpense}
+              className="btn-primary"
             >
-              {entryKind === 'paycheck' ? 'Add paycheck' : entryKind === 'transfer-in' ? 'Add transfer in' : 'Add Expense'}
+              {entryKind === 'paycheck' ? 'Add paycheck' : entryKind === 'transfer' ? (transferDirection === 'in' ? 'Add transfer in' : 'Add transfer out') : entryKind === 'bill' ? 'Add bill' : entryKind === 'balance' ? 'Record balance' : 'Add expense'}
             </button>
           </div>
         </div>
       )}
 
-      <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Expense views">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={panel === 'expenses'}
-          onClick={() => setPanel('expenses')}
-          className={`px-4 py-2 rounded-md border ${panel === 'expenses' ? 'bg-blue-500 text-white border-blue-500' : 'bg-white text-blue-500 border-blue-500'}`}
-        >
-          Expenses
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={panel === 'insights'}
-          onClick={() => setPanel('insights')}
-          className={`px-4 py-2 rounded-md border ${panel === 'insights' ? 'bg-blue-500 text-white border-blue-500' : 'bg-white text-blue-500 border-blue-500'}`}
-        >
-          Insights
-        </button>
+      <div className="mb-5 border-b border-gray-300" role="tablist" aria-label="Views">
+        {([
+          ['expenses', 'Expenses'],
+          ['bills', 'Bills'],
+          ['insights', 'Insights'],
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`view-tab-${id}`}
+            aria-controls={`view-panel-${id}`}
+            aria-selected={panel === id}
+            onClick={() => setPanel(id)}
+            className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-semibold ${
+              panel === id
+                ? 'border-gray-900 text-gray-900'
+                : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-800'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       {panel === 'expenses' && (
-      <div>
-          {monthTabs}
-          <div className="mb-4 flex flex-wrap items-center gap-3">
-            <label htmlFor="description-filter" className="text-sm font-medium text-gray-700">Description</label>
-            <select
-              id="description-filter"
-              aria-label="Filter by description"
-              value={selectedDescription}
-              onChange={event => setSelectedDescription(event.target.value)}
-              className="rounded-md border-gray-300 shadow-sm form-input"
-            >
-              <option value="all">All descriptions</option>
-              {descriptionFilters.map(value => (
-                <option key={value} value={value}>{descriptionLabel(value)}</option>
-              ))}
-            </select>
-          </div>
+      <div id="view-panel-expenses" role="tabpanel" aria-labelledby="view-tab-expenses">
+          {filterPanel}
           {/* Table for md+ screens */}
           <div className="w-full overflow-x-auto hidden md:block">
-            <table className="min-w-full w-full bg-white rounded-lg overflow-hidden">
+            <table className="ledger-table min-w-full w-full text-sm">
               <thead className="bg-gray-50">
                 <tr>
-                  <th className="py-3 px-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Merchant</th>
-                  <th className="py-3 px-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
-                  <th className="py-3 px-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Amount</th>
-                  <th className="py-3 px-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Estimated remaining</th>
-                  <th className="py-3 px-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Description</th>
-                  <th className="py-3 px-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Need</th>
-                  <th className="py-3 px-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                  <th className="py-3 px-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                  <th className="py-1.5 px-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Merchant</th>
+                  <th className="py-1.5 px-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
+                  <th className="py-1.5 px-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Amount</th>
+                  <th className="py-1.5 px-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Description</th>
+                  <th className="py-1.5 px-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Need</th>
+                  <th className="py-1.5 px-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                  <th className="py-1.5 px-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Estimated remaining</th>
+                  <th className="py-1.5 px-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -1380,7 +1735,7 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
                   <tr key={rowKey(item, index)} className="border-b">
                     {editingKey === rowKey(item, index) ? (
                       <>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-1.5 px-2 align-top">
                           <span className="block md:hidden text-xs text-gray-500 font-semibold mb-1">Merchant</span>
                           <input
                             type="text"
@@ -1391,7 +1746,7 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
                             className="block w-full rounded-md border-gray-300 shadow-sm form-input disabled:bg-gray-100"
                           />
                         </td>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-1.5 px-2 align-top">
                           <span className="block md:hidden text-xs text-gray-500 font-semibold mb-1">Date</span>
                           <input
                             type="date"
@@ -1402,7 +1757,7 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
                             className="block w-full rounded-md border-gray-300 shadow-sm form-input disabled:bg-gray-100"
                           />
                         </td>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-1.5 px-2 align-top">
                           <span className="block md:hidden text-xs text-gray-500 font-semibold mb-1">Amount</span>
                           <input
                             type="text"
@@ -1418,10 +1773,7 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
                             <span className="block text-xs text-gray-500 mt-1">Updates this monthly bill</span>
                           )}
                         </td>
-                        <td className="py-3 px-4 align-top">
-                          <RemainingAmount value={remainingByKey.get(rowKey(item, index))} />
-                        </td>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-1.5 px-2 align-top">
                           <span className="block md:hidden text-xs text-gray-500 font-semibold mb-1">Description</span>
                           <DescriptionField
                             value={editExpense?.description || ''}
@@ -1439,7 +1791,7 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
                             onDeleteChoice={deleteDescriptionChoice}
                           />
                         </td>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-1.5 px-2 align-top">
                           <span className="block md:hidden text-xs text-gray-500 font-semibold mb-1">Need</span>
                           <input
                             type="checkbox"
@@ -1460,7 +1812,7 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
                             Recurring
                           </label>
                         </td>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-1.5 px-2 align-top">
                           <span className="block md:hidden text-xs text-gray-500 font-semibold mb-1">Status</span>
                           <select
                             name="status"
@@ -1475,17 +1827,22 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
                             <option value="Paid">Paid</option>
                           </select>
                         </td>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-1.5 px-2 align-top">
+                          <RemainingAmount value={remainingByKey.get(rowKey(item, index))} />
+                        </td>
+                        <td className="py-1.5 px-2 align-top">
                           <div className="flex flex-col xl:flex-row space-y-2 xl:space-y-0 xl:space-x-2">
                             <button
+                              type="button"
                               onClick={handleSave}
-                              className="bg-green-500 text-white py-2 px-3 rounded w-full xl:w-auto"
+                              className="btn-primary w-full xl:w-auto"
                             >
                               Save
                             </button>
                             <button
+                              type="button"
                               onClick={handleCancel}
-                              className="bg-gray-500 text-white py-2 px-3 rounded w-full xl:w-auto"
+                              className="btn-secondary w-full xl:w-auto"
                             >
                               Cancel
                             </button>
@@ -1494,45 +1851,45 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
                       </>
                     ) : (
                       <>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-1.5 px-2 align-top">
                           <span className="block md:hidden text-xs text-gray-500 font-semibold mb-1">Merchant</span>
                           <span className="block md:inline mt-1 md:mt-0">{item.merchant}</span>
                         </td>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-1.5 px-2 align-top">
                           <span className="block md:hidden text-xs text-gray-500 font-semibold mb-1">Date</span>
                           <span className="block md:inline mt-1 md:mt-0">{formatDateMMDDYYYY(item.date)}</span>
                         </td>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-1.5 px-2 align-top">
                           <span className="block md:hidden text-xs text-gray-500 font-semibold mb-1">Amount</span>
                           <span className={`block md:inline mt-1 md:mt-0 font-bold ${amountClass(item)}`}>{item.amount}</span>
                         </td>
-                        <td className="py-3 px-4 align-top">
-                          <RemainingAmount value={remainingByKey.get(rowKey(item, index))} />
-                        </td>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-1.5 px-2 align-top">
                           <span className="block md:hidden text-xs text-gray-500 font-semibold mb-1">Description</span>
                           <span className="block md:inline mt-1 md:mt-0"><DescriptionBadge value={item.description} /></span>
                           {item.recurringMonthly && <span className="block text-xs text-gray-500">Recurring monthly</span>}
                         </td>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-1.5 px-2 align-top">
                           <span className="block md:hidden text-xs text-gray-500 font-semibold mb-1">Need</span>
                           <span className="block md:inline mt-1 md:mt-0">
                             <NeedMark need={item.need} />
                           </span>
                         </td>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-1.5 px-2 align-top">
                           <span className="block md:hidden text-xs text-gray-500 font-semibold mb-1">Status</span>
                           <span className="block md:inline mt-1 md:mt-0">
                             {item.source === 'balance' ? (
                               <span className="bg-blue-500 text-white py-1 px-3 rounded">Recorded</span>
                             ) : (
-                              <button className={`${statusClasses[item.status]} text-white py-1 px-3 rounded`}>
+                              <span className={`${statusClasses[item.status]} inline-block py-0.5 px-1.5 text-xs`}>
                                 {item.status}
-                              </button>
+                              </span>
                             )}
                           </span>
                         </td>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-1.5 px-2 align-top">
+                          <RemainingAmount value={remainingByKey.get(rowKey(item, index))} />
+                        </td>
+                        <td className="py-1.5 px-2 align-top">
                           <RowActions
                             onEdit={item.transferKey ? undefined : () => beginEdit(item, index)}
                             onDelete={
@@ -1556,9 +1913,9 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
             </table>
           </div>
           {/* Card layout for small screens */}
-          <div className="block md:hidden space-y-4">
+          <div className="block md:hidden space-y-2">
             {displayRows.map(({ item, index }) => (
-              <div key={rowKey(item, index)} className="bg-white rounded-lg shadow-md p-4">
+              <div key={rowKey(item, index)} className="sheet p-3">
                 {editingKey === rowKey(item, index) ? (
                   <>
                     <div className="mb-2">
@@ -1598,10 +1955,6 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
                       {editTarget?.kind === 'recurring' && (
                         <span className="block text-xs text-gray-500 mt-1">Updates this monthly bill</span>
                       )}
-                    </div>
-                    <div className="mb-2">
-                      <span className="text-xs text-gray-500 font-semibold">Estimated remaining</span>
-                      <RemainingAmount value={remainingByKey.get(rowKey(item, index))} />
                     </div>
                     <div className="mb-2">
                       <span className="text-xs text-gray-500 font-semibold">Description</span>
@@ -1662,16 +2015,22 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
                         <option value="Paid">Paid</option>
                       </select>
                     </div>
+                    <div className="mb-2">
+                      <span className="text-xs text-gray-500 font-semibold">Estimated remaining</span>
+                      <RemainingAmount value={remainingByKey.get(rowKey(item, index))} />
+                    </div>
                     <div className="flex space-x-2 mt-4">
                       <button
+                        type="button"
                         onClick={handleSave}
-                        className="bg-green-500 text-white py-2 px-3 rounded w-full"
+                        className="btn-primary w-full"
                       >
                         Save
                       </button>
                       <button
+                        type="button"
                         onClick={handleCancel}
-                        className="bg-gray-500 text-white py-2 px-3 rounded w-full"
+                        className="btn-secondary w-full"
                       >
                         Cancel
                       </button>
@@ -1692,10 +2051,6 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
                       <div className={`font-bold ${amountClass(item)}`}>{item.amount}</div>
                     </div>
                     <div className="mb-2">
-                      <span className="text-xs text-gray-500 font-semibold">Estimated remaining</span>
-                      <RemainingAmount value={remainingByKey.get(rowKey(item, index))} />
-                    </div>
-                    <div className="mb-2">
                       <span className="text-xs text-gray-500 font-semibold">Description</span>
                       <DescriptionBadge value={item.description} />
                       {item.recurringMonthly && <div className="text-xs text-gray-500">Recurring monthly</div>}
@@ -1712,11 +2067,15 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
                         {item.source === 'balance' ? (
                           <span className="bg-blue-500 text-white py-1 px-3 rounded">Recorded</span>
                         ) : (
-                          <button className={`${statusClasses[item.status]} text-white py-1 px-3 rounded`}>
+                          <span className={`${statusClasses[item.status]} inline-block py-0.5 px-1.5 text-xs`}>
                             {item.status}
-                          </button>
+                          </span>
                         )}
                       </div>
+                    </div>
+                    <div className="mb-2">
+                      <span className="text-xs text-gray-500 font-semibold">Estimated remaining</span>
+                      <RemainingAmount value={remainingByKey.get(rowKey(item, index))} />
                     </div>
                     <div className="flex justify-end mt-2">
                       <RowActions
@@ -1742,19 +2101,85 @@ function ExpenseTracker({ username, canUpload }: { username: string; canUpload: 
       </div>
       )}
 
+      {panel === 'bills' && (
+        <div id="view-panel-bills" role="tabpanel" aria-labelledby="view-tab-bills">
+          <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="text-xl text-gray-900">Bills</h2>
+              <p className="text-sm text-gray-600">Due dates for bills and anything set to repeat each month.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => openEntry('bill', { description: 'bills', need: true, status: 'Upcoming', recurringMonthly: true })}
+              className="btn-primary"
+            >
+              Add bill
+            </button>
+          </div>
+          {billRows.length === 0 ? (
+            <p className="text-sm text-gray-600">No bills yet. Add one with a name, amount, and due date.</p>
+          ) : (
+            <div className="w-full overflow-x-auto">
+              <table className="ledger-table min-w-full w-full text-sm">
+                <thead>
+                  <tr>
+                    <th className="py-1.5 px-2 text-left">Bill</th>
+                    <th className="py-1.5 px-2 text-left">Amount</th>
+                    <th className="py-1.5 px-2 text-left">Due date</th>
+                    <th className="py-1.5 px-2 text-left">Repeats</th>
+                    <th className="py-1.5 px-2 text-left">Status</th>
+                    <th className="py-1.5 px-2 text-left">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {billRows.map(({ item, index }) => {
+                    const upcoming = item.recurringMonthly ? nextBillDue(item) : null;
+                    return (
+                      <tr key={rowKey(item, index)}>
+                        <td className="py-1.5 px-2">{item.merchant}</td>
+                        <td className="py-1.5 px-2 font-medium">{item.amount}</td>
+                        <td className="py-1.5 px-2">
+                          {formatDateMMDDYYYY(item.date)}
+                          {item.recurringMonthly && (
+                            <span className="block text-xs text-gray-600">
+                              Day {Number(item.date.slice(8, 10))} each month
+                              {upcoming ? ` · next ${formatDateMMDDYYYY(upcoming)}` : ''}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-1.5 px-2">{item.recurringMonthly ? 'Monthly' : 'Once'}</td>
+                        <td className="py-1.5 px-2">
+                          <span className={`${statusClasses[item.status]} inline-block py-0.5 px-1.5 text-xs`}>{item.status}</span>
+                        </td>
+                        <td className="py-1.5 px-2">
+                          <RowActions
+                            onEdit={() => beginEdit(item, index)}
+                            onDelete={() => deleteRow(item, index)}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       {panel === 'insights' && (
-        <div className="space-y-8">
+        <div id="view-panel-insights" role="tabpanel" aria-labelledby="view-tab-insights" className="space-y-6">
           <div>
-            <h2 className="text-xl font-bold mb-4 text-center">Spending by Category</h2>
-            <div className="flex justify-center">{monthTabs}</div>
-            <div className="max-w-md mx-auto">
+            <h2 className="text-xl mb-3">Spending by category</h2>
+            {filterPanel}
+            <div className="max-w-sm">
               <CategoryPie slices={categorySlices} />
             </div>
           </div>
           {suggestion && (
-            <div className="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-4 rounded shadow">
-              <strong>AI Suggestion:</strong> {suggestion}
-              <button className="ml-4 text-sm text-blue-500" onClick={() => setSuggestion(null)}>Dismiss</button>
+            <div className="note text-sm">
+              <strong>Note:</strong> {suggestion}
+              <button className="ml-3 text-sm underline" onClick={() => setSuggestion(null)}>Dismiss</button>
             </div>
           )}
         </div>

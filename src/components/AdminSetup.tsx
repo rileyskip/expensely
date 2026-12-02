@@ -29,8 +29,8 @@ function AdminSetup({ onSubmit }: AdminSetupProps) {
   };
 
   return (
-    <div className="max-w-md mx-auto mt-8 p-6 bg-white rounded-lg shadow-md">
-      <h2 className="text-2xl font-bold mb-2 text-center">Create your admin account</h2>
+    <div className="form-panel max-w-md mx-auto mt-8">
+      <h2 className="text-2xl mb-2 text-center">Create your admin account</h2>
       <p className="mb-6 text-sm text-center text-gray-600">
         This account is stored in the database. After this, only people you add can sign in.
       </p>
@@ -83,7 +83,7 @@ function AdminSetup({ onSubmit }: AdminSetupProps) {
         <button
           type="submit"
           disabled={pending}
-          className="w-full bg-blue-500 text-white py-2 px-4 rounded-md hover:bg-blue-600 btn disabled:opacity-60"
+          className="btn-primary w-full disabled:opacity-60"
         >
           {pending ? 'Saving…' : 'Create admin account'}
         </button>

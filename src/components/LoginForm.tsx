@@ -27,8 +27,8 @@ function LoginForm({ onSubmit }: LoginFormProps) {
   };
 
   return (
-    <div className="max-w-md mx-auto mt-8 p-6 bg-white rounded-lg shadow-md">
-      <h2 className="text-2xl font-bold mb-6 text-center">Login</h2>
+    <div className="form-panel max-w-md mx-auto mt-8">
+      <h2 className="text-2xl mb-5 text-center">Login</h2>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label htmlFor="username" className="block text-sm font-medium text-gray-700">
@@ -59,7 +59,7 @@ function LoginForm({ onSubmit }: LoginFormProps) {
         <button
           type="submit"
           disabled={pending}
-          className="w-full bg-blue-500 text-white py-2 px-4 rounded-md hover:bg-blue-600 btn disabled:opacity-60"
+          className="btn-primary w-full disabled:opacity-60"
         >
           {pending ? 'Signing in…' : 'Login'}
         </button>

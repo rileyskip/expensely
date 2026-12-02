@@ -85,16 +85,16 @@ function App() {
         </div>
       )}
 
-      <nav className="bg-white shadow-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between h-16">
+      <nav className="bg-white border-b border-gray-300">
+        <div className="px-3 lg:px-5">
+          <div className="flex justify-between h-12">
             <div className="flex items-center">
               <img
                 src="/expensely.png"
                 alt="Expensely Logo"
-                className="h-8 w-auto"
+                className="h-7 w-auto"
               />
-              <span className="ml-2 text-xl font-bold text-gray-800">
+              <span className="wordmark ml-2 text-xl text-gray-900">
                 Expensely
               </span>
             </div>
@@ -125,7 +125,7 @@ function App() {
         </div>
       </nav>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="px-3 lg:px-5 py-4">
         {!ready ? (
           <p className="text-center text-gray-600">Loading…</p>
         ) : needsSetup ? (

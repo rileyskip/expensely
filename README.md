@@ -30,6 +30,8 @@ cloudflared tunnel run expensely
 
 `www.expensely.us` uses the same tunnel and still asks for Cloudflare Access first.
 
+Pushes to this repository do not deploy to Vercel. The static registration site lives in the separate `expensely-vercel` repository, on the `vercel-register` branch.
+
 ## Where data lives
 
 Usernames, password hashes, expenses, paycheck settings, recorded balances, transfers, and description choices live in Neon Postgres for that user. The browser keeps only an HttpOnly session cookie. A copy still sitting in local storage is uploaded once for that account, then removed. Signing in on another browser shows the same ledger.

@@ -73,10 +73,10 @@ function AdminPanel({ currentUserId }: AdminPanelProps) {
   };
 
   return (
-    <section className="mb-8 p-6 bg-white rounded-lg shadow-md">
-      <h2 className="text-xl font-bold text-gray-800">Access</h2>
+    <section className="form-panel mb-4">
+      <h2 className="text-xl text-gray-900">Access</h2>
       <p className="mt-1 text-sm text-gray-600">
-        Accounts live in the database. Someone can sign in only after you add them here. CSV upload stays off until you allow it.
+        Accounts live in the database. Someone can sign in only after you add them here. CSV import stays off until you allow it.
       </p>
       <form onSubmit={handleCreate} className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
         <div>
@@ -109,7 +109,7 @@ function AdminPanel({ currentUserId }: AdminPanelProps) {
         <button
           type="submit"
           disabled={pending}
-          className="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 btn disabled:opacity-60"
+          className="btn-primary disabled:opacity-60"
         >
           {pending ? 'Adding…' : 'Give access'}
         </button>
@@ -119,7 +119,7 @@ function AdminPanel({ currentUserId }: AdminPanelProps) {
             checked={uploadsEnabled}
             onChange={(event) => setUploadsEnabled(event.target.checked)}
           />
-          Allow CSV upload
+          Allow CSV import
         </label>
       </form>
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
@@ -148,7 +148,7 @@ function AdminPanel({ currentUserId }: AdminPanelProps) {
                       onClick={() => setUploads(user, !user.uploadsEnabled)}
                       className="text-blue-600 hover:text-blue-800"
                     >
-                      {user.uploadsEnabled ? 'Stop uploads' : 'Allow uploads'}
+                      {user.uploadsEnabled ? 'Stop imports' : 'Allow imports'}
                     </button>
                     {user.id !== currentUserId && (
                       <>
